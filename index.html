@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TP-Digital Hub — Social Media Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: {
+        outfit: ['Outfit', 'sans-serif'],
+        mono: ['JetBrains Mono', 'monospace'],
+      },
+      colors: {
+        surface: {
+          900: '#0a0e1a',
+          800: '#0f1629',
+          700: '#151d38',
+          600: '#1b2547',
+          500: '#222e56',
+        },
+        accent: {
+          indigo: '#6366f1',
+          violet: '#8b5cf6',
+          cyan: '#22d3ee',
+          emerald: '#34d399',
+          amber: '#fbbf24',
+          rose: '#fb7185',
+        }
+      }
+    }
+  }
+}
+</script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Outfit', sans-serif; background: #0a0e1a; color: #e2e8f0; overflow-x: hidden; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #0f1629; }
+  ::-webkit-scrollbar-thumb { background: #6366f1; border-radius: 3px; }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(rgba(99,102,241,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(99,102,241,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .glow-line { background: linear-gradient(90deg, transparent, rgba(99,102,241,0.4), transparent); height: 1px; }
+  .card-hover { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .card-hover:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(99,102,241,0.12); }
+
+  .nav-item { transition: all 0.25s ease; position: relative; }
+  .nav-item::before {
+    content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 0; background: linear-gradient(180deg, #6366f1, #8b5cf6);
+    border-radius: 0 3px 3px 0; transition: height 0.25s ease;
+  }
+  .nav-item:hover::before, .nav-item.active::before { height: 60%; }
+  .nav-item.active { background: rgba(99,102,241,0.1); color: #a5b4fc; }
+
+  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; animation: pulse-ring 2s ease infinite; }
+  @keyframes pulse-ring { 0%{box-shadow:0 0 0 0 rgba(52,211,153,0.5)} 70%{box-shadow:0 0 0 8px rgba(52,211,153,0)} 100%{box-shadow:0 0 0 0 rgba(52,211,153,0)} }
+
+  .fade-in { animation: fadeIn 0.5s ease forwards; opacity: 0; }
+  @keyframes fadeIn { to { opacity: 1; } }
+  .slide-up { animation: slideUp 0.4s ease forwards; }
+  @keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+
+  .modal-backdrop { background: rgba(10,14,26,0.85); backdrop-filter: blur(8px); transition: opacity 0.3s ease; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 9999px; font-size: 0.7rem; font-weight: 500; letter-spacing: 0.03em; }
+
+  .shimmer { background: linear-gradient(90deg, #151d38 25%, #1b2547 50%, #151d38 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  .qa-btn { transition: all 0.2s ease; position: relative; overflow: hidden; }
+  .qa-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(135deg,rgba(255,255,255,0.05),transparent); opacity:0; transition:opacity 0.2s; }
+  .qa-btn:hover::after { opacity: 1; }
+
+  .cal-cell { transition: all 0.2s ease; }
+  .cal-cell:hover { background: rgba(99,102,241,0.08); }
+  .cal-cell.has-post { border-left: 2px solid #6366f1; }
+
+  select, input, textarea { font-family: 'Outfit', sans-serif; }
+  select option { background: #151d38; color: #e2e8f0; }
+
+  .spinner { border:3px solid rgba(255,255,255,0.1); border-top-color:#6366f1; border-radius:50%; width:20px; height:20px; animation:spin 0.8s linear infinite; display:inline-block; }
+  @keyframes spin { to{transform:rotate(360deg)} }
+</style>
+</head>
+<body class="bg-grid min-h-screen">
+
+<!-- MODAL: Quick Post -->
+<div id="quickPostModal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+  <div class="bg-surface-700 rounded-2xl border border-white/5 w-full max-w-lg mx-4 slide-up" style="box-shadow:0 25px 80px rgba(0,0,0,0.5)">
+    <div class="flex items-center justify-between p-5 border-b border-white/5">
+      <h3 class="text-lg font-semibold flex items-center gap-2"><span class="w-8 h-8 rounded-lg bg-indigo-500/20 flex items-center justify-center"><i data-lucide="send" class="w-4 h-4 text-indigo-400"></i></span> Quick Post</h3>
+      <button onclick="closeModal('quickPostModal')" class="w-8 h-8 rounded-lg hover:bg-white/5 flex items-center justify-center transition"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="text-xs text-slate-400 uppercase tracking-wider mb-1 block">Platforma</label>
+        <div class="flex gap-2">
+          <button onclick="selectPlatformModal(this)" class="plat-btn active flex-1 py-2 rounded-lg border border-white/10 text-sm font-medium transition hover:border-indigo-500/50 flex items-center justify-center gap-1.5"><i data-lucide="facebook" class="w-4 h-4"></i> Facebook</button>
+          <button onclick="selectPlatformModal(this)" class="plat-btn flex-1 py-2 rounded-lg border border-white/10 text-sm font-medium transition hover:border-indigo-500/50 flex items-center justify-center gap-1.5"><i data-lucide="instagram" class="w-4 h-4"></i> Instagram</button>
+          <button onclick="selectPlatformModal(this)" class="plat-btn flex-1 py-2 rounded-lg border border-white/10 text-sm font-medium transition hover:border-indigo-500/50 flex items-center justify-center gap-1.5"><i data-lucide="music" class="w-4 h-4"></i> TikTok</button>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-slate-400 uppercase tracking-wider mb-1 block">Mesaj</label>
+        <textarea id="quickPostText" rows="4" class="w-full bg-surface-800 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500/50 resize-none placeholder:text-slate-600" placeholder="Scrie mesajul tau aici..."></textarea>
+      </div>
+      <div class="flex gap-3">
+        <button onclick="closeModal('quickPostModal')" class="flex-1 py-2.5 rounded-xl border border-white/10 text-sm font-medium hover:bg-white/5 transition">Anuleaza</button>
+        <button onclick="simulatePost()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-sm font-semibold hover:opacity-90 transition">Publica Acum</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Quick Action -->
+<div id="qaModal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+  <div class="bg-surface-700 rounded-2xl border border-white/5 w-full max-w-md mx-4 slide-up" style="box-shadow:0 25px 80px rgba(0,0,0,0.5)">
+    <div class="flex items-center justify-between p-5 border-b border-white/5">
+      <h3 id="qaModalTitle" class="text-lg font-semibold"></h3>
+      <button onclick="closeModal('qaModal')" class="w-8 h-8 rounded-lg hover:bg-white/5 flex items-center justify-center transition"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <textarea id="qaModalText" rows="4" class="w-full bg-surface-800 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500/50 resize-none"></textarea>
+      <div class="flex gap-3">
+        <button onclick="closeModal('qaModal')" class="flex-1 py-2.5 rounded-xl border border-white/10 text-sm font-medium hover:bg-white/5 transition">Anuleaza</button>
+        <button onclick="sendQuickAction()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-sm font-semibold hover:opacity-90 transition">Trimite pe Toate Platformele</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="fixed top-6 right-6 z-[60] hidden">
+  <div class="bg-emerald-500/20 border border-emerald-500/30 rounded-xl px-5 py-3 flex items-center gap-3 slide-up backdrop-blur-sm">
+    <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400"></i>
+    <span id="toastMsg" class="text-sm font-medium text-emerald-300"></span>
+  </div>
+</div>
+
+<!-- LAYOUT -->
+<div class="flex min-h-screen">
+
+  <!-- Sidebar -->
+  <aside class="w-64 bg-surface-800/50 border-r border-white/5 flex flex-col fixed h-full z-30" style="backdrop-filter:blur(20px)">
+    <div class="p-5 border-b border-white/5">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20"><i data-lucide="bus" class="w-5 h-5 text-white"></i></div>
+        <div><h1 class="font-bold text-base tracking-tight">TP-Digital</h1><span class="text-[10px] text-indigo-400 font-mono tracking-widest uppercase">Hub v2.1</span></div>
+      </div>
+    </div>
+    <nav class="flex-1 py-4 px-3 space-y-1">
+      <div class="text-[10px] text-slate-500 uppercase tracking-widest px-3 mb-2 font-medium">Principal</div>
+      <button onclick="switchPanel('dashboard')" class="nav-item active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:text-white" data-panel="dashboard"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard</button>
+      <button onclick="switchPanel('generator')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:text-white" data-panel="generator"><i data-lucide="sparkles" class="w-4 h-4"></i> Content Generator <span class="ml-auto tag bg-violet-500/20 text-violet-300">AI</span></button>
+      <button onclick="switchPanel('calendar')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:text-white" data-panel="calendar"><i data-lucide="calendar-days" class="w-4 h-4"></i> Campaign Planner</button>
+      <button onclick="switchPanel('crisis')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:text-white" data-panel="crisis"><i data-lucide="alert-triangle" class="w-4 h-4"></i> Crisis Alert <span class="ml-auto pulse-dot"></span></button>
+      <button onclick="switchPanel('analytics')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:text-white" data-panel="analytics"><i data-lucide="bar-chart-3" class="w-4 h-4"></i> Analytics</button>
+
+      <div class="text-[10px] text-slate-500 uppercase tracking-widest px-3 mt-6 mb-2 font-medium">Actiuni Rapide</div>
+      <button onclick="openQA('Anunt Intarziere','Linia [X] inregistreaza o intarziere de [Y] minute din cauza [motiv]. Va multumim pentru intelegere!')" class="qa-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-300/80 hover:text-amber-300 hover:bg-amber-500/5"><i data-lucide="clock" class="w-4 h-4"></i> Anunt Intarziere</button>
+      <button onclick="openQA('Modificare Traseu','Atentie! Linia [X] circula deviat pe traseul [detalii] din cauza [motiv]. Traseul normal va fi reluat la [ora].')" class="qa-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-cyan-300/80 hover:text-cyan-300 hover:bg-cyan-500/5"><i data-lucide="git-branch" class="w-4 h-4"></i> Modificare Traseu</button>
+      <button onclick="openQA('Eveniment Weekend','Weekend-ul acesta va asteptam la [eveniment]! Transport gratuit pe liniile [X] intre orele [interval].')" class="qa-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-emerald-300/80 hover:text-emerald-300 hover:bg-emerald-500/5"><i data-lucide="party-popper" class="w-4 h-4"></i> Eveniment Weekend</button>
+    </nav>
+    <div class="p-4 border-t border-white/5">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center text-xs font-bold">CM</div>
+        <div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">Coord. Media</div><div class="text-[10px] text-slate-500 font-mono">Online</div></div>
+        <div class="pulse-dot"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 ml-64">
+    <header class="sticky top-0 z-20 border-b border-white/5" style="background:rgba(10,14,26,0.8);backdrop-filter:blur(20px)">
+      <div class="flex items-center justify-between px-6 py-4">
+        <div><h2 class="text-xl font-bold tracking-tight" id="headerTitle">Dashboard</h2><p class="text-xs text-slate-500 mt-0.5 font-mono" id="headerDate"></p></div>
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 px-3 py-1.5 bg-surface-700 rounded-lg border border-white/5"><div class="pulse-dot" style="width:6px;height:6px"></div><span class="text-xs text-slate-400">Sisteme active</span></div>
+          <button onclick="openModal('quickPostModal')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 rounded-xl text-sm font-semibold hover:opacity-90 transition shadow-lg shadow-indigo-500/20"><i data-lucide="plus" class="w-4 h-4"></i> Quick Post</button>
+        </div>
+      </div>
+      <div class="glow-line"></div>
+    </header>
+
+    <div class="p-6">
+
+      <!-- DASHBOARD -->
+      <div id="panel-dashboard" class="panel space-y-6">
+        <div class="grid grid-cols-4 gap-4">
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <div class="flex items-center justify-between mb-3"><span class="text-xs text-slate-500 uppercase tracking-wider font-medium">Postari Azi</span><div class="w-8 h-8 rounded-lg bg-indigo-500/15 flex items-center justify-center"><i data-lucide="file-text" class="w-4 h-4 text-indigo-400"></i></div></div>
+            <div class="text-3xl font-bold tracking-tight">12</div>
+            <div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +23% fata de ieri</div>
+          </div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <div class="flex items-center justify-between mb-3"><span class="text-xs text-slate-500 uppercase tracking-wider font-medium">Engagement Rate</span><div class="w-8 h-8 rounded-lg bg-violet-500/15 flex items-center justify-center"><i data-lucide="heart" class="w-4 h-4 text-violet-400"></i></div></div>
+            <div class="text-3xl font-bold tracking-tight">4.8<span class="text-lg text-slate-500">%</span></div>
+            <div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +0.6% saptamana asta</div>
+          </div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <div class="flex items-center justify-between mb-3"><span class="text-xs text-slate-500 uppercase tracking-wider font-medium">Followers Noi</span><div class="w-8 h-8 rounded-lg bg-cyan-500/15 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4 text-cyan-400"></i></div></div>
+            <div class="text-3xl font-bold tracking-tight">+347</div>
+            <div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> Cross-platform</div>
+          </div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <div class="flex items-center justify-between mb-3"><span class="text-xs text-slate-500 uppercase tracking-wider font-medium">Alerte Active</span><div class="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center"><i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i></div></div>
+            <div class="text-3xl font-bold tracking-tight">2</div>
+            <div class="text-xs text-amber-400 mt-1 flex items-center gap-1"><i data-lucide="info" class="w-3 h-3"></i> Linia 41, Linia 5</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-4">
+          <div class="col-span-2 bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <div class="flex items-center justify-between mb-4"><h3 class="font-semibold flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4 text-indigo-400"></i> Activitate Recenta</h3><span class="text-xs text-slate-500">Ultimele 24h</span></div>
+            <div class="space-y-3" id="activityFeed"></div>
+          </div>
+          <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <h3 class="font-semibold mb-4 flex items-center gap-2"><i data-lucide="pie-chart" class="w-4 h-4 text-violet-400"></i> Performanta Platforme</h3>
+            <div class="space-y-4">
+              <div><div class="flex justify-between text-sm mb-1.5"><span class="flex items-center gap-2"><i data-lucide="facebook" class="w-3.5 h-3.5 text-blue-400"></i> Facebook</span><span class="font-mono text-xs text-slate-400">12.4K reach</span></div><div class="w-full h-2 bg-surface-900 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full" style="width:78%"></div></div></div>
+              <div><div class="flex justify-between text-sm mb-1.5"><span class="flex items-center gap-2"><i data-lucide="instagram" class="w-3.5 h-3.5 text-pink-400"></i> Instagram</span><span class="font-mono text-xs text-slate-400">8.7K reach</span></div><div class="w-full h-2 bg-surface-900 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-pink-500 to-orange-400 rounded-full" style="width:62%"></div></div></div>
+              <div><div class="flex justify-between text-sm mb-1.5"><span class="flex items-center gap-2"><i data-lucide="music" class="w-3.5 h-3.5 text-cyan-400"></i> TikTok</span><span class="font-mono text-xs text-slate-400">23.1K views</span></div><div class="w-full h-2 bg-surface-900 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-cyan-500 to-teal-400 rounded-full" style="width:91%"></div></div></div>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/5">
+              <h4 class="text-xs text-slate-500 uppercase tracking-wider mb-3 font-medium">Top Hashtag-uri</h4>
+              <div class="flex flex-wrap gap-2"><span class="tag bg-indigo-500/15 text-indigo-300">#TransportPublic</span><span class="tag bg-violet-500/15 text-violet-300">#STB</span><span class="tag bg-cyan-500/15 text-cyan-300">#Tramvai</span><span class="tag bg-emerald-500/15 text-emerald-300">#MobilitateUrbana</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTENT GENERATOR -->
+      <div id="panel-generator" class="panel hidden space-y-6">
+        <div class="grid grid-cols-5 gap-6">
+          <div class="col-span-2 space-y-4">
+            <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+              <div class="flex items-center gap-2 mb-5"><div class="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center"><i data-lucide="sparkles" class="w-4 h-4 text-white"></i></div><div><h3 class="font-semibold text-sm">AI Content Engine</h3><span class="text-[10px] text-slate-500 font-mono">GPT-powered</span></div></div>
+              <div class="space-y-4">
+                <div><label class="text-xs text-slate-400 uppercase tracking-wider mb-1.5 block font-medium">Subiect</label><input type="text" id="genSubject" value="Lucrari linia 41" class="w-full bg-surface-900 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500/50 placeholder:text-slate-600" placeholder="Ex: Modificare traseu tramvai 21"></div>
+                <div><label class="text-xs text-slate-400 uppercase tracking-wider mb-1.5 block font-medium">Ton</label>
+                  <div class="grid grid-cols-3 gap-2">
+                    <button onclick="selectTone(this,'informativ')" class="tone-btn active py-2 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/10 text-xs font-medium text-center transition"><i data-lucide="info" class="w-3.5 h-3.5 mx-auto mb-1 text-indigo-400"></i><br>Informativ</button>
+                    <button onclick="selectTone(this,'prietenos')" class="tone-btn py-2 px-3 rounded-xl border border-white/10 text-xs font-medium text-center transition hover:border-emerald-500/30"><i data-lucide="smile" class="w-3.5 h-3.5 mx-auto mb-1 text-emerald-400"></i><br>Prietenos</button>
+                    <button onclick="selectTone(this,'alerta')" class="tone-btn py-2 px-3 rounded-xl border border-white/10 text-xs font-medium text-center transition hover:border-rose-500/30"><i data-lucide="zap" class="w-3.5 h-3.5 mx-auto mb-1 text-rose-400"></i><br>Alerta</button>
+                  </div>
+                </div>
+                <div><label class="text-xs text-slate-400 uppercase tracking-wider mb-1.5 block font-medium">Platforma</label>
+                  <div class="grid grid-cols-3 gap-2">
+                    <button onclick="selectPlatform(this,'facebook')" class="plat-sel active py-2 rounded-xl border border-blue-500/50 bg-blue-500/10 text-xs font-medium text-center transition flex items-center justify-center gap-1.5"><i data-lucide="facebook" class="w-3.5 h-3.5"></i> Facebook</button>
+                    <button onclick="selectPlatform(this,'instagram')" class="plat-sel py-2 rounded-xl border border-white/10 text-xs font-medium text-center transition hover:border-pink-500/30 flex items-center justify-center gap-1.5"><i data-lucide="instagram" class="w-3.5 h-3.5"></i> Instagram</button>
+                    <button onclick="selectPlatform(this,'tiktok')" class="plat-sel py-2 rounded-xl border border-white/10 text-xs font-medium text-center transition hover:border-cyan-500/30 flex items-center justify-center gap-1.5"><i data-lucide="music" class="w-3.5 h-3.5"></i> TikTok</button>
+                  </div>
+                </div>
+                <button onclick="generateContent()" class="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-sm font-semibold hover:opacity-90 transition shadow-lg shadow-violet-500/20 flex items-center justify-center gap-2"><i data-lucide="wand-2" class="w-4 h-4"></i> Genereaza Continut</button>
+              </div>
+            </div>
+          </div>
+          <div class="col-span-3 space-y-4">
+            <div id="genOutput" class="bg-surface-700/60 rounded-2xl border border-white/5 p-5 min-h-[420px] flex flex-col">
+              <div class="flex items-center justify-between mb-4"><h3 class="font-semibold text-sm flex items-center gap-2"><i data-lucide="file-output" class="w-4 h-4 text-indigo-400"></i> Output Preview</h3><div id="genStatus" class="tag bg-slate-500/15 text-slate-400">Standby</div></div>
+              <div id="genPlaceholder" class="flex-1 flex flex-col items-center justify-center text-center"><div class="w-16 h-16 rounded-2xl bg-surface-600 flex items-center justify-center mb-4"><i data-lucide="sparkles" class="w-7 h-7 text-slate-600"></i></div><p class="text-slate-500 text-sm">Configureaza parametrii si apasa<br><span class="text-indigo-400 font-medium">Genereaza Continut</span></p></div>
+              <div id="genResult" class="hidden flex-1 space-y-4">
+                <div><div class="flex items-center gap-2 mb-2"><span class="tag bg-indigo-500/20 text-indigo-300"><i data-lucide="type" class="w-3 h-3"></i> Text Post</span><span id="genPlatTag" class="tag"></span></div><div id="genTextOutput" class="bg-surface-900 rounded-xl p-4 text-sm leading-relaxed border border-white/5"></div></div>
+                <div><div class="flex items-center gap-2 mb-2"><span class="tag bg-violet-500/20 text-violet-300"><i data-lucide="image" class="w-3 h-3"></i> Image Prompt</span></div><div id="genImagePrompt" class="bg-surface-900 rounded-xl p-4 text-sm leading-relaxed border border-white/5 font-mono text-xs text-violet-300/80"></div></div>
+                <div class="flex gap-2 pt-2">
+                  <button onclick="copyGenerated()" class="flex items-center gap-2 px-4 py-2 rounded-xl border border-white/10 text-xs font-medium hover:bg-white/5 transition"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copiaza</button>
+                  <button onclick="showToast('Postare adaugata in calendar!')" class="flex items-center gap-2 px-4 py-2 rounded-xl border border-white/10 text-xs font-medium hover:bg-white/5 transition"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> Programeaza</button>
+                  <button class="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-xs font-semibold hover:opacity-90 transition"><i data-lucide="send" class="w-3.5 h-3.5"></i> Publica Direct</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CALENDAR -->
+      <div id="panel-calendar" class="panel hidden space-y-6">
+        <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+          <div class="flex items-center justify-between mb-5"><h3 class="font-semibold flex items-center gap-2"><i data-lucide="calendar-days" class="w-4 h-4 text-indigo-400"></i> Programare Saptamanala</h3><div class="flex items-center gap-2"><span class="tag bg-indigo-500/20 text-indigo-300" id="calWeekLabel"></span><button onclick="changeWeek(-1)" class="w-7 h-7 rounded-lg border border-white/10 flex items-center justify-center hover:bg-white/5 transition"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></button><button onclick="changeWeek(1)" class="w-7 h-7 rounded-lg border border-white/10 flex items-center justify-center hover:bg-white/5 transition"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button></div></div>
+          <div class="grid grid-cols-7 gap-3" id="calendarGrid"></div>
+        </div>
+        <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i data-lucide="list-checks" class="w-4 h-4 text-emerald-400"></i> Postari Programate</h3>
+          <div class="space-y-3" id="scheduledPosts"></div>
+        </div>
+      </div>
+
+      <!-- CRISIS -->
+      <div id="panel-crisis" class="panel hidden space-y-6">
+        <div class="bg-gradient-to-r from-rose-500/10 to-amber-500/10 rounded-2xl border border-rose-500/20 p-5">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center"><i data-lucide="alert-triangle" class="w-5 h-5 text-rose-400"></i></div>
+            <div><h3 class="font-bold text-rose-300">Crisis Alert Mode</h3><p class="text-xs text-rose-400/60">Sistem de comunicare urgenta</p></div>
+            <div class="ml-auto"><button onclick="toggleCrisisMode()" id="crisisToggle" class="px-4 py-2 rounded-xl border border-rose-500/30 text-sm font-medium text-rose-400 hover:bg-rose-500/10 transition flex items-center gap-2"><i data-lucide="radio" class="w-4 h-4"></i> <span id="crisisToggleText">Activeaza Mod Criza</span></button></div>
+          </div>
+          <div id="crisisPanel" class="hidden space-y-4 mt-4 pt-4 border-t border-rose-500/10">
+            <div><label class="text-xs text-rose-300/60 uppercase tracking-wider mb-1.5 block font-medium">Tip Alerta</label><select id="crisisType" class="w-full bg-surface-900 border border-rose-500/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500/50"><option>Intarziere majora</option><option>Suspendare linie</option><option>Deviere traseu</option><option>Accident / Blocare</option><option>Conditii meteo extreme</option></select></div>
+            <div><label class="text-xs text-rose-300/60 uppercase tracking-wider mb-1.5 block font-medium">Linii afectate</label><input type="text" id="crisisLines" class="w-full bg-surface-900 border border-rose-500/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500/50" placeholder="Ex: 41, 21, 32"></div>
+            <div><label class="text-xs text-rose-300/60 uppercase tracking-wider mb-1.5 block font-medium">Mesaj de urgenta</label><textarea id="crisisMsg" rows="3" class="w-full bg-surface-900 border border-rose-500/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500/50 resize-none" placeholder="Descrieti situatia..."></textarea></div>
+            <button onclick="sendCrisisAlert()" class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-sm font-bold hover:opacity-90 transition shadow-lg shadow-rose-500/20 flex items-center justify-center gap-2"><i data-lucide="radio" class="w-4 h-4"></i> Trimite Alerta pe Toate Canalele</button>
+          </div>
+        </div>
+        <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i data-lucide="siren" class="w-4 h-4 text-amber-400"></i> Alerte Active</h3>
+          <div class="space-y-3" id="activeAlerts">
+            <div class="card-hover bg-surface-800/80 rounded-xl p-4 border-l-2 border-amber-400"><div class="flex items-center justify-between mb-2"><span class="tag bg-amber-500/20 text-amber-300">Intarziere</span><span class="text-[10px] text-slate-500 font-mono">Acum 35 min</span></div><p class="text-sm text-slate-300">Linia 41 — intarziere 15 min din cauza lucrarilor pe Bd. Timisoara.</p><div class="flex gap-2 mt-3"><span class="tag bg-blue-500/10 text-blue-300"><i data-lucide="facebook" class="w-3 h-3"></i> FB</span><span class="tag bg-pink-500/10 text-pink-300"><i data-lucide="instagram" class="w-3 h-3"></i> IG</span></div></div>
+            <div class="card-hover bg-surface-800/80 rounded-xl p-4 border-l-2 border-rose-400"><div class="flex items-center justify-between mb-2"><span class="tag bg-rose-500/20 text-rose-300">Deviere</span><span class="text-[10px] text-slate-500 font-mono">Acum 1h 20min</span></div><p class="text-sm text-slate-300">Linia 5 — traseu deviat pe Calea Victoriei din cauza unui eveniment.</p><div class="flex gap-2 mt-3"><span class="tag bg-blue-500/10 text-blue-300"><i data-lucide="facebook" class="w-3 h-3"></i> FB</span><span class="tag bg-pink-500/10 text-pink-300"><i data-lucide="instagram" class="w-3 h-3"></i> IG</span><span class="tag bg-cyan-500/10 text-cyan-300"><i data-lucide="music" class="w-3 h-3"></i> TT</span></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- ANALYTICS PANEL — Chart.js + PDF Export    -->
+      <!-- ========================================== -->
+      <div id="panel-analytics" class="panel hidden space-y-6">
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-4 gap-4">
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5"><div class="flex items-center gap-2 mb-1"><i data-lucide="eye" class="w-4 h-4 text-indigo-400"></i><span class="text-xs text-slate-500 uppercase tracking-wider">Reach Total</span></div><div class="text-3xl font-bold mt-2">44.2K</div><div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +12.3%</div></div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5"><div class="flex items-center gap-2 mb-1"><i data-lucide="message-circle" class="w-4 h-4 text-violet-400"></i><span class="text-xs text-slate-500 uppercase tracking-wider">Comentarii</span></div><div class="text-3xl font-bold mt-2">1,847</div><div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +8.1%</div></div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5"><div class="flex items-center gap-2 mb-1"><i data-lucide="share-2" class="w-4 h-4 text-cyan-400"></i><span class="text-xs text-slate-500 uppercase tracking-wider">Share-uri</span></div><div class="text-3xl font-bold mt-2">623</div><div class="text-xs text-amber-400 mt-1 flex items-center gap-1"><i data-lucide="trending-down" class="w-3 h-3"></i> -2.1%</div></div>
+          <div class="card-hover bg-surface-700/60 rounded-2xl border border-white/5 p-5"><div class="flex items-center gap-2 mb-1"><i data-lucide="mouse-pointer-click" class="w-4 h-4 text-amber-400"></i><span class="text-xs text-slate-500 uppercase tracking-wider">Click Rate</span></div><div class="text-3xl font-bold mt-2">3.2<span class="text-lg text-slate-500">%</span></div><div class="text-xs text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +0.4%</div></div>
+        </div>
+
+        <!-- CHART.JS: Engagement Bar Chart -->
+        <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold flex items-center gap-2"><i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-400"></i> Engagement Saptamanal — per Platforma</h3>
+            <div class="flex gap-2">
+              <button onclick="updateEngagementChart('7d')" id="btn7d" class="tag bg-indigo-500/20 text-indigo-300 cursor-pointer hover:bg-indigo-500/30 transition">7 Zile</button>
+              <button onclick="updateEngagementChart('30d')" id="btn30d" class="tag bg-surface-600 text-slate-400 cursor-pointer hover:bg-surface-500 transition">30 Zile</button>
+            </div>
+          </div>
+          <div class="relative" style="height:320px"><canvas id="engagementBarChart"></canvas></div>
+        </div>
+
+        <!-- CHART.JS: Audience Growth + Content Type -->
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="users" class="w-4 h-4 text-cyan-400"></i> Crestere Audienta (7 zile)</h3>
+            <div class="relative" style="height:260px"><canvas id="audienceChart"></canvas></div>
+          </div>
+          <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+            <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="bar-chart-3" class="w-4 h-4 text-violet-400"></i> Reach per Tip Continut</h3>
+            <div class="relative" style="height:260px"><canvas id="contentTypeChart"></canvas></div>
+          </div>
+        </div>
+
+        <!-- PDF REPORT GENERATOR -->
+        <div class="bg-gradient-to-r from-indigo-500/10 via-violet-500/10 to-cyan-500/10 rounded-2xl border border-indigo-500/20 p-6">
+          <div class="flex items-start gap-4">
+            <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center flex-shrink-0 shadow-lg shadow-indigo-500/20"><i data-lucide="file-down" class="w-6 h-6 text-white"></i></div>
+            <div class="flex-1">
+              <h3 class="font-bold text-lg">Raport Saptamanal PDF</h3>
+              <p class="text-sm text-slate-400 mt-1">Genereaza un raport complet cu performanta, grafice exportate si statistici per platforma.</p>
+              <div class="flex flex-wrap gap-3 mt-4">
+                <div class="flex items-center gap-2 text-xs text-slate-400 bg-surface-800/60 rounded-lg px-3 py-1.5"><i data-lucide="check" class="w-3 h-3 text-emerald-400"></i> KPI-uri</div>
+                <div class="flex items-center gap-2 text-xs text-slate-400 bg-surface-800/60 rounded-lg px-3 py-1.5"><i data-lucide="check" class="w-3 h-3 text-emerald-400"></i> Grafice engagement</div>
+                <div class="flex items-center gap-2 text-xs text-slate-400 bg-surface-800/60 rounded-lg px-3 py-1.5"><i data-lucide="check" class="w-3 h-3 text-emerald-400"></i> Top content</div>
+                <div class="flex items-center gap-2 text-xs text-slate-400 bg-surface-800/60 rounded-lg px-3 py-1.5"><i data-lucide="check" class="w-3 h-3 text-emerald-400"></i> Alerte emise</div>
+                <div class="flex items-center gap-2 text-xs text-slate-400 bg-surface-800/60 rounded-lg px-3 py-1.5"><i data-lucide="check" class="w-3 h-3 text-emerald-400"></i> Recomandari</div>
+              </div>
+            </div>
+            <button onclick="generateWeeklyPDF()" id="pdfBtn" class="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-600 to-violet-600 rounded-xl text-sm font-bold hover:opacity-90 transition shadow-lg shadow-indigo-500/20 flex-shrink-0"><i data-lucide="download" class="w-4 h-4"></i> Descarca PDF</button>
+          </div>
+          <div id="pdfProgress" class="hidden mt-4">
+            <div class="flex items-center gap-3 text-sm text-indigo-300"><div class="spinner"></div><span id="pdfProgressText">Se genereaza raportul...</span></div>
+            <div class="w-full h-1.5 bg-surface-900 rounded-full mt-3 overflow-hidden"><div id="pdfProgressBar" class="h-full bg-gradient-to-r from-indigo-500 to-violet-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <!-- Top Content -->
+        <div class="bg-surface-700/60 rounded-2xl border border-white/5 p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i> Top Continut Saptamana Asta</h3>
+          <div class="space-y-3">
+            <div class="flex items-center gap-4 bg-surface-800/60 rounded-xl p-3"><span class="text-2xl font-bold text-indigo-400 w-8 text-center">1</span><div class="flex-1"><p class="text-sm font-medium">Tramvaiul nostru nou a facut deja 1000 de calatorii!</p><div class="flex gap-3 mt-1"><span class="text-xs text-slate-500">FB - 3.2K reach</span><span class="text-xs text-emerald-400">847 reactii</span></div></div><span class="tag bg-blue-500/15 text-blue-300"><i data-lucide="facebook" class="w-3 h-3"></i></span></div>
+            <div class="flex items-center gap-4 bg-surface-800/60 rounded-xl p-3"><span class="text-2xl font-bold text-violet-400 w-8 text-center">2</span><div class="flex-1"><p class="text-sm font-medium">Behind the scenes: Depoul de tramvaie</p><div class="flex gap-3 mt-1"><span class="text-xs text-slate-500">IG - 2.8K reach</span><span class="text-xs text-emerald-400">523 likes</span></div></div><span class="tag bg-pink-500/15 text-pink-300"><i data-lucide="instagram" class="w-3 h-3"></i></span></div>
+            <div class="flex items-center gap-4 bg-surface-800/60 rounded-xl p-3"><span class="text-2xl font-bold text-cyan-400 w-8 text-center">3</span><div class="flex-1"><p class="text-sm font-medium">O zi din viata unui vatman — TikTok viral</p><div class="flex gap-3 mt-1"><span class="text-xs text-slate-500">TT - 18.5K views</span><span class="text-xs text-emerald-400">2.1K likes</span></div></div><span class="tag bg-cyan-500/15 text-cyan-300"><i data-lucide="music" class="w-3 h-3"></i></span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script>
+// ==========================================
+// STATE & DATA
+// ==========================================
+let currentPanel = 'dashboard', selectedTone = 'informativ', selectedPlatform = 'facebook', crisisActive = false, currentWeekOffset = 0;
+let engagementChart = null, audienceChart = null, contentTypeChart = null;
+
+const AD = {
+  kpis: { reachTotal:'44.2K', comentarii:'1,847', shareuri:623, clickRate:'3.2%', engagementRate:'4.8%', followersNoi:347, postariSaptamana:42 },
+  engagement7d: { labels:['Luni','Marti','Miercuri','Joi','Vineri','Sambata','Duminica'], facebook:[320,480,390,560,510,230,180], instagram:[210,340,280,420,380,290,160], tiktok:[580,720,640,950,870,410,350] },
+  engagement30d: { labels:['Sapt 1','Sapt 2','Sapt 3','Sapt 4'], facebook:[2100,2450,2380,2670], instagram:[1800,2100,1950,2280], tiktok:[4200,4800,5100,5520] },
+  audienceGrowth: { labels:['Lun','Mar','Mie','Joi','Vin','Sam','Dum'], facebook:[12420,12480,12510,12560,12620,12650,12680], instagram:[8700,8740,8790,8830,8880,8920,8970], tiktok:[5200,5280,5350,5440,5510,5560,5630] },
+  contentType: { labels:['Informare','Behind Scenes','Alerta Trafic','Eveniment','Video Short','Promo'], values:[8400,6200,12100,4800,18500,3200] },
+  topContent: [
+    { title:'Tramvaiul nostru nou - 1000 calatorii', platform:'Facebook', reach:'3.2K', eng:847 },
+    { title:'Behind the scenes: Depoul de tramvaie', platform:'Instagram', reach:'2.8K', eng:523 },
+    { title:'O zi din viata unui vatman', platform:'TikTok', reach:'18.5K', eng:2100 },
+  ],
+  alerte: [
+    { tip:'Intarziere', linie:'41', detalii:'Intarziere 15 min - lucrari Bd. Timisoara' },
+    { tip:'Deviere', linie:'5', detalii:'Traseu deviat pe Calea Victoriei' },
+  ]
+};
+
+// ==========================================
+// INIT
+// ==========================================
+document.addEventListener('DOMContentLoaded', () => {
+  lucide.createIcons();
+  const now = new Date();
+  document.getElementById('headerDate').textContent = now.toLocaleDateString('ro-RO',{weekday:'long',year:'numeric',month:'long',day:'numeric'}) + ' - ' + now.toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
+  renderActivityFeed(); renderCalendar(); renderScheduledPosts(); initCharts();
+});
+
+// ==========================================
+// NAVIGATION
+// ==========================================
+function switchPanel(name) {
+  document.querySelectorAll('.panel').forEach(p=>p.classList.add('hidden'));
+  document.getElementById('panel-'+name).classList.remove('hidden');
+  document.getElementById('panel-'+name).classList.add('fade-in');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.querySelector(`[data-panel="${name}"]`).classList.add('active');
+  const t={dashboard:'Dashboard',generator:'Content Generator',calendar:'Campaign Planner',crisis:'Crisis Alert Mode',analytics:'Analytics Snapshot'};
+  document.getElementById('headerTitle').textContent=t[name]||'Dashboard';
+  currentPanel=name;
+  if(name==='analytics') setTimeout(()=>{engagementChart?.resize();audienceChart?.resize();contentTypeChart?.resize()},100);
+}
+
+// ==========================================
+// MODALS + TOAST
+// ==========================================
+function openModal(id){const m=document.getElementById(id);m.classList.remove('hidden');m.classList.add('flex');lucide.createIcons();}
+function closeModal(id){const m=document.getElementById(id);m.classList.add('hidden');m.classList.remove('flex');}
+function showToast(msg){const t=document.getElementById('toast');document.getElementById('toastMsg').textContent=msg;t.classList.remove('hidden');lucide.createIcons();setTimeout(()=>t.classList.add('hidden'),3500);}
+function openQA(title,template){document.getElementById('qaModalTitle').textContent=title;document.getElementById('qaModalText').value=template;openModal('qaModal');}
+function sendQuickAction(){closeModal('qaModal');showToast('Mesajul a fost trimis pe toate platformele!');}
+function selectPlatformModal(btn){document.querySelectorAll('.plat-btn').forEach(b=>b.classList.remove('active','border-indigo-500/50','bg-indigo-500/10'));btn.classList.add('active','border-indigo-500/50','bg-indigo-500/10');}
+function simulatePost(){closeModal('quickPostModal');showToast('Postare publicata cu succes!');document.getElementById('quickPostText').value='';}
+
+// ==========================================
+// CONTENT GENERATOR
+// ==========================================
+function selectTone(btn,tone){selectedTone=tone;document.querySelectorAll('.tone-btn').forEach(b=>{b.classList.remove('active','border-indigo-500/50','bg-indigo-500/10','border-emerald-500/50','bg-emerald-500/10','border-rose-500/50','bg-rose-500/10');b.classList.add('border-white/10');});const c={informativ:'indigo',prietenos:'emerald',alerta:'rose'}[tone];btn.classList.remove('border-white/10');btn.classList.add('active',`border-${c}-500/50`,`bg-${c}-500/10`);}
+function selectPlatform(btn,plat){selectedPlatform=plat;document.querySelectorAll('.plat-sel').forEach(b=>{b.classList.remove('active','border-blue-500/50','bg-blue-500/10','border-pink-500/50','bg-pink-500/10','border-cyan-500/50','bg-cyan-500/10');b.classList.add('border-white/10');});const c={facebook:'blue',instagram:'pink',tiktok:'cyan'}[plat];btn.classList.remove('border-white/10');btn.classList.add('active',`border-${c}-500/50`,`bg-${c}-500/10`);}
+
+function generateContent(){
+  const subject=document.getElementById('genSubject').value||'Transport public';
+  document.getElementById('genPlaceholder').classList.add('hidden');
+  document.getElementById('genResult').classList.add('hidden');
+  const status=document.getElementById('genStatus');status.className='tag bg-amber-500/20 text-amber-300';status.textContent='Se genereaza...';
+  const output=document.getElementById('genOutput'),sh=document.createElement('div');sh.id='shimmerLoader';
+  sh.innerHTML='<div class="space-y-3 flex-1 py-4"><div class="shimmer h-4 rounded-lg w-3/4"></div><div class="shimmer h-4 rounded-lg w-full"></div><div class="shimmer h-4 rounded-lg w-5/6"></div><div class="shimmer h-4 rounded-lg w-2/3"></div><div class="shimmer h-8 rounded-lg w-full mt-4"></div></div>';
+  output.appendChild(sh);
+  setTimeout(()=>{
+    sh.remove();document.getElementById('genResult').classList.remove('hidden');document.getElementById('genResult').classList.add('slide-up');
+    status.className='tag bg-emerald-500/20 text-emerald-300';status.textContent='Generat';
+    const tpl=getGenContent(subject,selectedTone,selectedPlatform);
+    document.getElementById('genTextOutput').innerHTML=tpl.post;
+    document.getElementById('genImagePrompt').textContent=tpl.imagePrompt;
+    const pc={facebook:'bg-blue-500/15 text-blue-300',instagram:'bg-pink-500/15 text-pink-300',tiktok:'bg-cyan-500/15 text-cyan-300'};
+    const pn={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok'};
+    document.getElementById('genPlatTag').className='tag '+pc[selectedPlatform];document.getElementById('genPlatTag').textContent=pn[selectedPlatform];
+    lucide.createIcons();
+  },2200);
+}
+function getGenContent(s,t,p){
+  const m={informativ:{facebook:{post:`<strong>Informare — ${s}</strong>\n\nVa aducem la cunostinta ca ${s.toLowerCase()} este in desfasurare.\n\nZona afectata: Sector 6, Bd. Timisoara\nDurata estimata: 3-5 zile\nAlternative: Liniile 44, 69\n\n#TransportPublic #InfoTrafic`,imagePrompt:`Professional infographic, urban transit map of Bucharest showing "${s}" zone, isometric tram line, corporate blue, 16:9`},instagram:{post:`<strong>${s}</strong>\n\nInfo calatori: ${s.toLowerCase()} in desfasurare.\nZona: Bd. Timisoara\nAlternativa: L44, L69\n\n#TransportPublic #STB #Bucuresti`,imagePrompt:`Minimalist Instagram post, transit infographic "${s}", bold typography, indigo palette, square`},tiktok:{post:`POV: Trebuie sa iei tramvaiul dar sunt <strong>${s.toLowerCase()}</strong>\n\nAlternative:\nLinia 44\nLinia 69\nMetrou Gorjului\n\nSave pentru ruta ta!\n\n#stb #bucuresti #tramvai`,imagePrompt:`TikTok thumbnail, "${s}" with orange cones, Gen-Z aesthetic, "RUTA ALTERNATIVA", 9:16`}},prietenos:{facebook:{post:`<strong>Hei, calatorilor!</strong>\n\nStim ca ${s.toLowerCase()} va poate afecta drumul, dar suntem aici!\n\nLiniile 44 si 69 va duc pe trasee similare\nMetroul e mereu o optiune\n\nScrieticne in comentarii!\n\n#SuntemAiciPentruVoi`,imagePrompt:`Warm illustration "${s}" Bucharest, cartoon commuters, amber and blue, 16:9`},instagram:{post:`Hey! ${s.toLowerCase()} nu e fun\n\nDar we got you!\nLinia 44 = BFF-ul tau\nMetroul = reliable\n\nTag un prieten!\n\n#STBfam #Bucuresti`,imagePrompt:`Cheerful Instagram "${s}", cute tram, pastel, square`},tiktok:{post:`Cand afli ca sunt <strong>${s.toLowerCase()}</strong> dar ai app-ul STB:\n\n1. Deschizi app-ul\n2. Vezi alternativele\n3. Ajungi la timp\n\nFollow!\n\n#lifehack #stb`,imagePrompt:`TikTok "${s}", meme format, panic vs calm, 9:16`}},alerta:{facebook:{post:`<strong>ALERTA TRAFIC — ${s.toUpperCase()}</strong>\n\n${s} afecteaza circulatia.\n\nLinii afectate: 41\nDurata: 3-5 zile\nAlternative: 44, 69\n\nInfo: 0800-XXX-XXX\n\n#AlertaTrafic #STB`,imagePrompt:`Urgent alert "${s}", red amber warning, bold font, Bucharest map, 16:9`},instagram:{post:`<strong>ALERTA: ${s.toUpperCase()}</strong>\n\nLinia 41 — suspendata partial\nAlternative: L44, L69\n\nStory-uri actualizate zilnic!\n\n#AlertaSTB #URGENT`,imagePrompt:`Instagram alert "${s}", red gradient, warning icons, square`},tiktok:{post:`ATENTIE!\n\n<strong>${s.toUpperCase()}</strong>\n\nLinia 41 = NU merge\nLinia 44 = MERGE\nMetrou = MERGE\n\nShare!\n\n#alert #stb #trafic`,imagePrompt:`TikTok alert "${s}", red amber, glitch text, 9:16`}}};
+  return m[t]?.[p]||m.informativ.facebook;
+}
+function copyGenerated(){navigator.clipboard.writeText(document.getElementById('genTextOutput').innerText).then(()=>showToast('Text copiat!'));}
+
+// ==========================================
+// ACTIVITY FEED
+// ==========================================
+function renderActivityFeed(){
+  const items=[
+    {icon:'send',color:'indigo',text:'Postare publicata pe <strong>Facebook</strong> — "Info linia 41"',time:'Acum 12 min'},
+    {icon:'image',color:'pink',text:'Story publicat pe <strong>Instagram</strong> — Behind the Scenes',time:'Acum 45 min'},
+    {icon:'alert-triangle',color:'amber',text:'Alerta trimisa — Intarziere Linia 5',time:'Acum 1h 20min'},
+    {icon:'message-circle',color:'cyan',text:'<strong>23 comentarii noi</strong> la postarea despre tramvaiul nou',time:'Acum 2h'},
+    {icon:'trending-up',color:'emerald',text:'Engagement rate crescut la <strong>4.8%</strong>',time:'Acum 3h'},
+    {icon:'users',color:'violet',text:'<strong>+52 followers</strong> noi pe TikTok',time:'Acum 4h'},
+  ];
+  document.getElementById('activityFeed').innerHTML=items.map(i=>`<div class="flex items-start gap-3 p-3 rounded-xl hover:bg-white/[0.02] transition"><div class="w-8 h-8 rounded-lg bg-${i.color}-500/15 flex items-center justify-center flex-shrink-0 mt-0.5"><i data-lucide="${i.icon}" class="w-4 h-4 text-${i.color}-400"></i></div><div class="flex-1 min-w-0"><p class="text-sm text-slate-300">${i.text}</p><span class="text-[10px] text-slate-600 font-mono">${i.time}</span></div></div>`).join('');
+  lucide.createIcons();
+}
+
+// ==========================================
+// CALENDAR
+// ==========================================
+function renderCalendar(){
+  const today=new Date(),monday=new Date(today);monday.setDate(today.getDate()-today.getDay()+1+(currentWeekOffset*7));
+  const days=['Lun','Mar','Mie','Joi','Vin','Sam','Dum'];
+  const sp={0:[{time:'09:00',title:'Info linia 41',color:'blue'},{time:'14:00',title:'Story depou',color:'pink'}],1:[{time:'10:00',title:'TikTok vatman',color:'cyan'}],2:[{time:'08:30',title:'Update lucrari',color:'blue'},{time:'12:00',title:'Reels tramvai',color:'pink'},{time:'16:00',title:'Quiz',color:'blue'}],3:[{time:'11:00',title:'Behind scenes',color:'pink'}],4:[{time:'09:00',title:'Weekend events',color:'blue'},{time:'15:00',title:'TikTok challenge',color:'cyan'}],5:[{time:'10:00',title:'Promo weekend',color:'pink'}],6:[]};
+  const mn=['Ian','Feb','Mar','Apr','Mai','Iun','Iul','Aug','Sep','Oct','Nov','Dec'];
+  const we=new Date(monday);we.setDate(monday.getDate()+6);
+  document.getElementById('calWeekLabel').textContent=`${monday.getDate()} ${mn[monday.getMonth()]} — ${we.getDate()} ${mn[we.getMonth()]} ${we.getFullYear()}`;
+  document.getElementById('calendarGrid').innerHTML=days.map((day,idx)=>{const d=new Date(monday);d.setDate(monday.getDate()+idx);const isT=d.toDateString()===today.toDateString();const posts=sp[idx]||[];return`<div class="cal-cell rounded-xl border ${isT?'border-indigo-500/30 bg-indigo-500/5':'border-white/5 bg-surface-800/40'} p-3 min-h-[200px] ${posts.length?'has-post':''}"><div class="flex items-center justify-between mb-2"><span class="text-xs font-medium ${isT?'text-indigo-400':'text-slate-500'}">${day}</span><span class="text-lg font-bold ${isT?'text-white':'text-slate-400'}">${d.getDate()}</span></div><div class="space-y-1.5">${posts.map(p=>`<div class="bg-${p.color}-500/10 rounded-lg p-2 border-l-2 border-${p.color}-400 cursor-pointer hover:bg-${p.color}-500/15 transition"><div class="text-[10px] font-mono text-${p.color}-300">${p.time}</div><div class="text-xs text-slate-300 truncate">${p.title}</div></div>`).join('')}</div></div>`;}).join('');
+}
+function changeWeek(dir){currentWeekOffset+=dir;renderCalendar();}
+
+function renderScheduledPosts(){
+  const posts=[{title:'Informare lucrari Linia 41',date:'Azi, 14:00',plats:['fb','ig'],st:'ready',c:'emerald'},{title:'Story: Behind the Scenes',date:'Azi, 16:30',plats:['ig'],st:'draft',c:'amber'},{title:'TikTok: Viata unui vatman',date:'Maine, 10:00',plats:['tt'],st:'ready',c:'emerald'},{title:'Weekend Events',date:'Vineri, 09:00',plats:['fb','ig','tt'],st:'review',c:'violet'}];
+  const pi={fb:'facebook',ig:'instagram',tt:'music'},pc={fb:'blue',ig:'pink',tt:'cyan'},sl={ready:'Gata',draft:'Draft',review:'Review'};
+  document.getElementById('scheduledPosts').innerHTML=posts.map(p=>`<div class="card-hover flex items-center gap-4 bg-surface-800/60 rounded-xl p-4"><div class="w-10 h-10 rounded-xl bg-surface-700 flex items-center justify-center"><i data-lucide="file-text" class="w-4 h-4 text-indigo-400"></i></div><div class="flex-1 min-w-0"><p class="text-sm font-medium truncate">${p.title}</p><div class="flex items-center gap-2 mt-1"><span class="text-[10px] text-slate-500 font-mono">${p.date}</span>${p.plats.map(pl=>`<span class="tag bg-${pc[pl]}-500/10 text-${pc[pl]}-300"><i data-lucide="${pi[pl]}" class="w-2.5 h-2.5"></i></span>`).join('')}</div></div><span class="tag bg-${p.c}-500/15 text-${p.c}-300">${sl[p.st]}</span></div>`).join('');
+  lucide.createIcons();
+}
+
+// ==========================================
+// CRISIS MODE
+// ==========================================
+function toggleCrisisMode(){crisisActive=!crisisActive;const p=document.getElementById('crisisPanel'),b=document.getElementById('crisisToggle'),t=document.getElementById('crisisToggleText');if(crisisActive){p.classList.remove('hidden');p.classList.add('slide-up');b.classList.add('bg-rose-500/20');t.textContent='Dezactiveaza Mod Criza';}else{p.classList.add('hidden');b.classList.remove('bg-rose-500/20');t.textContent='Activeaza Mod Criza';}lucide.createIcons();}
+function sendCrisisAlert(){const type=document.getElementById('crisisType').value,lines=document.getElementById('crisisLines').value,msg=document.getElementById('crisisMsg').value;if(!lines||!msg){showToast('Completeaza toate campurile!');return;}const c=document.getElementById('activeAlerts'),n=document.createElement('div');n.className='card-hover bg-surface-800/80 rounded-xl p-4 border-l-2 border-rose-400 slide-up';n.innerHTML=`<div class="flex items-center justify-between mb-2"><span class="tag bg-rose-500/20 text-rose-300">${type}</span><span class="text-[10px] text-slate-500 font-mono">Acum</span></div><p class="text-sm text-slate-300">Liniile ${lines} — ${msg}</p><div class="flex gap-2 mt-3"><span class="tag bg-blue-500/10 text-blue-300">FB</span><span class="tag bg-pink-500/10 text-pink-300">IG</span><span class="tag bg-cyan-500/10 text-cyan-300">TT</span></div>`;c.insertBefore(n,c.firstChild);lucide.createIcons();document.getElementById('crisisLines').value='';document.getElementById('crisisMsg').value='';showToast('Alerta trimisa pe toate platformele!');}
+
+// ==========================================
+// CHART.JS INITIALIZATION
+// ==========================================
+function initCharts(){
+  Chart.defaults.color='#94a3b8';Chart.defaults.borderColor='rgba(255,255,255,0.06)';Chart.defaults.font.family='Outfit';
+  createEngagementChart('7d');createAudienceChart();createContentTypeChart();
+}
+
+function createEngagementChart(period){
+  const ctx=document.getElementById('engagementBarChart').getContext('2d');
+  const d=period==='30d'?AD.engagement30d:AD.engagement7d;
+  if(engagementChart)engagementChart.destroy();
+  engagementChart=new Chart(ctx,{type:'bar',data:{labels:d.labels,datasets:[
+    {label:'Facebook',data:d.facebook,backgroundColor:'rgba(59,130,246,0.7)',hoverBackgroundColor:'rgba(59,130,246,0.95)',borderRadius:6,borderSkipped:false},
+    {label:'Instagram',data:d.instagram,backgroundColor:'rgba(236,72,153,0.7)',hoverBackgroundColor:'rgba(236,72,153,0.95)',borderRadius:6,borderSkipped:false},
+    {label:'TikTok',data:d.tiktok,backgroundColor:'rgba(34,211,238,0.7)',hoverBackgroundColor:'rgba(34,211,238,0.95)',borderRadius:6,borderSkipped:false}
+  ]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{position:'top',align:'end',labels:{usePointStyle:true,pointStyle:'rectRounded',padding:20,font:{size:11}}},tooltip:{backgroundColor:'#151d38',borderColor:'rgba(99,102,241,0.3)',borderWidth:1,cornerRadius:10,padding:12,titleFont:{weight:'600'},callbacks:{label:c=>`  ${c.dataset.label}: ${c.parsed.y.toLocaleString()} interactiuni`}}},scales:{x:{grid:{display:false},ticks:{font:{size:11}}},y:{beginAtZero:true,grid:{color:'rgba(255,255,255,0.04)'},ticks:{font:{size:10},callback:v=>v>=1000?(v/1000)+'K':v}}}}});
+}
+
+function updateEngagementChart(period){
+  createEngagementChart(period);
+  document.getElementById('btn7d').className=period==='7d'?'tag bg-indigo-500/20 text-indigo-300 cursor-pointer':'tag bg-surface-600 text-slate-400 cursor-pointer hover:bg-surface-500 transition';
+  document.getElementById('btn30d').className=period==='30d'?'tag bg-indigo-500/20 text-indigo-300 cursor-pointer':'tag bg-surface-600 text-slate-400 cursor-pointer hover:bg-surface-500 transition';
+}
+
+function createAudienceChart(){
+  const ctx=document.getElementById('audienceChart').getContext('2d'),d=AD.audienceGrowth;
+  audienceChart=new Chart(ctx,{type:'line',data:{labels:d.labels,datasets:[
+    {label:'Facebook',data:d.facebook,borderColor:'#3b82f6',backgroundColor:'rgba(59,130,246,0.1)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,pointBackgroundColor:'#3b82f6',borderWidth:2},
+    {label:'Instagram',data:d.instagram,borderColor:'#ec4899',backgroundColor:'rgba(236,72,153,0.1)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,pointBackgroundColor:'#ec4899',borderWidth:2},
+    {label:'TikTok',data:d.tiktok,borderColor:'#22d3ee',backgroundColor:'rgba(34,211,238,0.1)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,pointBackgroundColor:'#22d3ee',borderWidth:2}
+  ]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{position:'top',align:'end',labels:{usePointStyle:true,padding:15,font:{size:10}}},tooltip:{backgroundColor:'#151d38',borderColor:'rgba(99,102,241,0.3)',borderWidth:1,cornerRadius:10,padding:12,callbacks:{label:c=>`  ${c.dataset.label}: ${c.parsed.y.toLocaleString()} followers`}}},scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{font:{size:10},callback:v=>(v/1000).toFixed(1)+'K'}}}}});
+}
+
+function createContentTypeChart(){
+  const ctx=document.getElementById('contentTypeChart').getContext('2d'),d=AD.contentType;
+  contentTypeChart=new Chart(ctx,{type:'bar',data:{labels:d.labels,datasets:[{label:'Reach',data:d.values,backgroundColor:['rgba(99,102,241,0.7)','rgba(139,92,246,0.7)','rgba(251,113,133,0.7)','rgba(52,211,153,0.7)','rgba(34,211,238,0.7)','rgba(251,191,36,0.7)'],hoverBackgroundColor:['rgba(99,102,241,0.95)','rgba(139,92,246,0.95)','rgba(251,113,133,0.95)','rgba(52,211,153,0.95)','rgba(34,211,238,0.95)','rgba(251,191,36,0.95)'],borderRadius:8,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false},tooltip:{backgroundColor:'#151d38',borderColor:'rgba(99,102,241,0.3)',borderWidth:1,cornerRadius:10,padding:12,callbacks:{label:c=>` Reach: ${c.parsed.x.toLocaleString()}`}}},scales:{x:{beginAtZero:true,grid:{color:'rgba(255,255,255,0.04)'},ticks:{font:{size:10},callback:v=>(v/1000)+'K'}},y:{grid:{display:false},ticks:{font:{size:10}}}}}});
+}
+
+// ==========================================
+// PDF WEEKLY REPORT (jsPDF)
+// ==========================================
+async function generateWeeklyPDF(){
+  const btn=document.getElementById('pdfBtn'),progress=document.getElementById('pdfProgress'),bar=document.getElementById('pdfProgressBar'),txt=document.getElementById('pdfProgressText');
+  btn.disabled=true;btn.innerHTML='<div class="spinner" style="width:16px;height:16px;border-width:2px"></div> Se genereaza...';progress.classList.remove('hidden');
+
+  const steps=[{p:15,t:'Se pregatesc datele...'},{p:35,t:'Se exporta graficele...'},{p:60,t:'Se construieste raportul...'},{p:85,t:'Se finalizeaza PDF-ul...'},{p:100,t:'Descarcare...'}];
+  for(const s of steps){bar.style.width=s.p+'%';txt.textContent=s.t;await new Promise(r=>setTimeout(r,500));}
+
+  try{
+    const{jsPDF}=window.jspdf;
+    const doc=new jsPDF('p','mm','a4');
+    const w=doc.internal.pageSize.getWidth(),h=doc.internal.pageSize.getHeight(),m=18,cw=w-m*2;
+    let y=0;
+    const now=new Date(),mon=new Date(now);mon.setDate(now.getDate()-now.getDay()+1);
+    const sun=new Date(mon);sun.setDate(mon.getDate()+6);
+    const fd=d=>`${d.getDate().toString().padStart(2,'0')}.${(d.getMonth()+1).toString().padStart(2,'0')}.${d.getFullYear()}`;
+
+    // === PAGE 1 ===
+    // Header
+    doc.setFillColor(15,22,41);doc.rect(0,0,w,48,'F');
+    doc.setFillColor(99,102,241);doc.rect(0,48,w,1.5,'F');
+    doc.setTextColor(255,255,255);doc.setFontSize(22);doc.setFont('helvetica','bold');doc.text('TP-Digital Hub',m,20);
+    doc.setFontSize(10);doc.setFont('helvetica','normal');doc.setTextColor(165,180,252);doc.text('Raport Saptamanal Social Media',m,28);
+    doc.setTextColor(148,163,184);doc.setFontSize(9);doc.text(`Perioada: ${fd(mon)} - ${fd(sun)}`,m,37);
+    doc.text(`Generat: ${fd(now)} la ${now.toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'})}`,m,43);
+    y=60;
+
+    // KPIs section
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('INDICATORI CHEIE DE PERFORMANTA',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=10;
+
+    const kpis=[['Reach Total',AD.kpis.reachTotal,'+12.3%'],['Engagement Rate',AD.kpis.engagementRate,'+0.6%'],['Followers Noi','+'+AD.kpis.followersNoi,'Cross-platform'],['Comentarii',AD.kpis.comentarii,'+8.1%'],['Share-uri',AD.kpis.shareuri.toString(),'-2.1%'],['Click Rate',AD.kpis.clickRate,'+0.4%'],['Postari / Sapt.',AD.kpis.postariSaptamana.toString(),'42 total']];
+    const bw=(cw-8)/3;
+    kpis.forEach((k,i)=>{
+      const col=i%3,row=Math.floor(i/3),bx=m+col*(bw+4),by=y+row*28;
+      doc.setFillColor(21,29,56);doc.roundedRect(bx,by,bw,24,3,3,'F');
+      doc.setTextColor(148,163,184);doc.setFontSize(7);doc.setFont('helvetica','normal');doc.text(k[0].toUpperCase(),bx+4,by+7);
+      doc.setTextColor(226,232,240);doc.setFontSize(16);doc.setFont('helvetica','bold');doc.text(k[1],bx+4,by+17);
+      const pos=k[2].startsWith('+');doc.setTextColor(pos?52:251,pos?211:191,pos?153:36);doc.setFontSize(7);doc.setFont('helvetica','normal');doc.text(k[2],bx+bw-4,by+17,{align:'right'});
+    });
+    y+=Math.ceil(kpis.length/3)*28+12;
+
+    // Engagement Chart
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('ENGAGEMENT SAPTAMANAL PER PLATFORMA',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=6;
+    const eCanvas=document.getElementById('engagementBarChart');
+    if(eCanvas){const img=eCanvas.toDataURL('image/png',1.0);doc.setFillColor(21,29,56);doc.roundedRect(m,y,cw,71,3,3,'F');doc.addImage(img,'PNG',m+3,y+3,cw-6,65);y+=79;}
+
+    // Platform Table
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('DETALII PER PLATFORMA',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=8;
+    doc.setFillColor(27,37,71);doc.roundedRect(m,y,cw,9,2,2,'F');
+    doc.setTextColor(165,180,252);doc.setFontSize(8);doc.setFont('helvetica','bold');
+    const cl=[m+4,m+45,m+90,m+135];
+    doc.text('PLATFORMA',cl[0],y+6);doc.text('REACH',cl[1],y+6);doc.text('ENGAGEMENT',cl[2],y+6);doc.text('FOLLOWERS',cl[3],y+6);y+=11;
+    [['Facebook','12.4K','4.2% (320-560/zi)','12,680'],['Instagram','8.7K','3.8% (210-420/zi)','8,970'],['TikTok','23.1K','6.1% (350-950/zi)','5,630']].forEach((p,i)=>{
+      if(i%2===0){doc.setFillColor(21,29,56);doc.rect(m,y-4,cw,9,'F');}
+      doc.setTextColor(226,232,240);doc.setFontSize(8);doc.setFont('helvetica','normal');
+      doc.text(p[0],cl[0],y+2);doc.text(p[1],cl[1],y+2);doc.text(p[2],cl[2],y+2);doc.text(p[3],cl[3],y+2);y+=9;
+    });
+
+    // Footer page 1
+    doc.setDrawColor(99,102,241);doc.setLineWidth(0.3);doc.line(m,h-15,w-m,h-15);
+    doc.setTextColor(100,116,139);doc.setFontSize(7);doc.text('TP-Digital Hub — Raport generat automat | Coordonare Comunicare Transport Public',m,h-10);doc.text('Pagina 1/2',w-m,h-10,{align:'right'});
+
+    // === PAGE 2 ===
+    doc.addPage();y=20;
+
+    // Top Content
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('TOP CONTINUT SAPTAMANA ACEASTA',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=10;
+    AD.topContent.forEach((item,i)=>{
+      doc.setFillColor(21,29,56);doc.roundedRect(m,y,cw,18,3,3,'F');
+      doc.setFillColor(99,102,241);doc.roundedRect(m+3,y+3,12,12,2,2,'F');
+      doc.setTextColor(255,255,255);doc.setFontSize(11);doc.setFont('helvetica','bold');doc.text(`${i+1}`,m+9,y+11,{align:'center'});
+      doc.setTextColor(226,232,240);doc.setFontSize(9);doc.setFont('helvetica','bold');doc.text(item.title,m+20,y+8);
+      doc.setTextColor(148,163,184);doc.setFontSize(7);doc.setFont('helvetica','normal');doc.text(`${item.platform} | Reach: ${item.reach} | Engagement: ${item.eng.toLocaleString()} interactiuni`,m+20,y+14);
+      y+=22;
+    });
+    y+=8;
+
+    // Audience Chart
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('CRESTERE AUDIENTA (7 ZILE)',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=6;
+    const aCanvas=document.getElementById('audienceChart');
+    if(aCanvas){const aImg=aCanvas.toDataURL('image/png',1.0);doc.setFillColor(21,29,56);doc.roundedRect(m,y,cw,61,3,3,'F');doc.addImage(aImg,'PNG',m+3,y+3,cw-6,55);y+=69;}
+
+    // Alerts
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('ALERTE EMISE',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=10;
+    AD.alerte.forEach(a=>{
+      doc.setFillColor(40,20,30);doc.roundedRect(m,y,cw,12,2,2,'F');
+      doc.setFillColor(251,113,133);doc.rect(m,y,1.5,12,'F');
+      doc.setTextColor(251,113,133);doc.setFontSize(8);doc.setFont('helvetica','bold');doc.text(`[${a.tip.toUpperCase()}] Linia ${a.linie}`,m+6,y+5);
+      doc.setTextColor(226,232,240);doc.setFontSize(7);doc.setFont('helvetica','normal');doc.text(a.detalii,m+6,y+10);y+=15;
+    });
+    y+=8;
+
+    // Recommendations
+    doc.setTextColor(99,102,241);doc.setFontSize(13);doc.setFont('helvetica','bold');doc.text('RECOMANDARI STRATEGIE',m,y);
+    y+=3;doc.setFillColor(99,102,241);doc.rect(m,y,50,0.8,'F');y+=10;
+    ['TikTok are cel mai mare reach (23.1K). Recomandare: creste frecventa la 2 videoclipuri/zi.',
+     'Continutul Behind the Scenes are engagement ridicat pe Instagram. Recomandare: serie saptamanala.',
+     'Alertele de trafic genereaza engagement crescut. Recomandare: format vizual standardizat.',
+     'Engagement-ul in weekend scade semnificativ. Recomandare: continut de divertisment vineri seara.',
+     'Hashtag-ul #TransportPublic are reach organic bun. Recomandare: integrare in toate postarile.'
+    ].forEach(rec=>{
+      doc.setFillColor(21,29,56);doc.roundedRect(m,y,cw,12,2,2,'F');
+      doc.setFillColor(52,211,153);doc.circle(m+6,y+6,1.5,'F');
+      doc.setTextColor(226,232,240);doc.setFontSize(7.5);doc.setFont('helvetica','normal');
+      const lines=doc.splitTextToSize(rec,cw-18);doc.text(lines,m+12,y+5.5);
+      y+=Math.max(14,lines.length*5+4);
+    });
+
+    // Footer page 2
+    doc.setDrawColor(99,102,241);doc.setLineWidth(0.3);doc.line(m,h-15,w-m,h-15);
+    doc.setTextColor(100,116,139);doc.setFontSize(7);doc.text('TP-Digital Hub — Raport generat automat | Coordonare Comunicare Transport Public',m,h-10);doc.text('Pagina 2/2',w-m,h-10,{align:'right'});
+
+    doc.save(`TP-Digital-Raport-${fd(mon).replace(/\./g,'-')}.pdf`);
+    showToast('Raport PDF descarcat cu succes!');
+  }catch(err){console.error('PDF err:',err);showToast('Eroare la generarea PDF-ului.');}
+
+  btn.disabled=false;btn.innerHTML='<i data-lucide="download" class="w-4 h-4"></i> Descarca PDF';lucide.createIcons();
+  setTimeout(()=>{progress.classList.add('hidden');bar.style.width='0%';},1500);
+}
+</script>
+</body>
+</html>
